@@ -2,6 +2,7 @@ from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 urlpatterns = [
+    path("", include("web.urls")),
     path("api/v1/auth/", include("accounts.urls")),
     path("api/v1/topics/", include("topics.urls")),
     path("api/v1/debates/", include("debates.urls")),

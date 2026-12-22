@@ -1,0 +1,27 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="description" content="Generate a FOR and AGAINST debate on any topic, choose who wins, and see every claim checked against real sources.">
+  <title>debate_generator007</title>
+  <link rel="icon" href="{% static 'web/glider.svg' %}" type="image/svg+xml">
+  <link rel="stylesheet" href="{% static 'web/app.css' %}">
+  <script type="module" src="{% static 'web/app.js' %}"></script>
+</head>
+<body data-lean="AI_DECIDES">
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="bar">
+    <a class="brand" href="#/new"><img src="{% static 'web/glider.svg' %}" alt="" width="30" height="30">debate_generator007</a>
+    <nav id="nav" aria-label="Main" hidden>
+      <a href="#/new">New debate</a>
+      <a href="#/debates">Your debates</a>
+      <button type="button" id="signout">Sign out</button>
+    </nav>
+  </header>
+  <main id="main" tabindex="-1"><p class="loading">Loading…</p></main>
+  <footer><a href="{% url 'docs' %}">API documentation</a></footer>
+  <noscript>Turn on JavaScript to use debate_generator007.</noscript>
+</body>
+</html>

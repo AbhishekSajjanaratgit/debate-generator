@@ -15,6 +15,7 @@ ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=[])
 INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.auth",
+    "django.contrib.staticfiles",
     "rest_framework",
     "rest_framework_simplejwt.token_blacklist",
     "drf_spectacular",
@@ -22,6 +23,7 @@ INSTALLED_APPS = [
     "topics",
     "debates",
     "fact_checker",
+    "web",
 ]
 
 MIDDLEWARE = [
@@ -33,7 +35,7 @@ MIDDLEWARE = [
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
 
-# Needed only by the Swagger UI page, which ships with drf-spectacular.
+# Needed by the web page and by Swagger UI.
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
@@ -64,6 +66,9 @@ AUTH_PASSWORD_VALIDATORS = [
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "UTC"
 USE_TZ = True
+
+STATIC_URL = "static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
@@ -99,7 +104,7 @@ GROQ_REASONING_EFFORT = env.str("GROQ_REASONING_EFFORT", default="")
 TAVILY_API_KEY = env.str("TAVILY_API_KEY", default="")
 
 SPECTACULAR_SETTINGS = {
-    "TITLE": "AI Debate Generator API",
+    "TITLE": "debate_generator007 API",
     "DESCRIPTION": "Generate FOR and AGAINST debates and check their claims against real sources.",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,

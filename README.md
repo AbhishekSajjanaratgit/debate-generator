@@ -1,6 +1,6 @@
-# AI Debate Generator
+# debate_generator007
 
-A REST API that writes a FOR and AGAINST debate on any topic, lets the user choose the winner,
+A web app and REST API that writes a FOR and AGAINST debate on any topic, lets the user choose the winner,
 and checks the claims against real web sources.
 
 **Stack:** Python, Django, Django REST Framework, PostgreSQL, Groq, Tavily, Swagger UI.
@@ -15,6 +15,7 @@ and checks the claims against real web sources.
 | `ai_services` | Groq client, prompts, response validation |
 | `debates` | Debates, pipeline, background worker |
 | `fact_checker` | Claims, sources, classification |
+| `web` | The browser interface: one page, plain JavaScript and CSS, no build step |
 
 The API saves a debate as QUEUED. The worker generates it, checks both sides, then either corrects
 the chosen winner's false claims or, for AI_DECIDES, judges the debate.
@@ -39,7 +40,8 @@ Use two terminals, both with `venv` active:
     python manage.py runserver
     python manage.py run_debate_worker
 
-API documentation: http://127.0.0.1:8000/api/docs/
+- App: http://127.0.0.1:8000/
+- API documentation: http://127.0.0.1:8000/api/docs/
 
 ## Environment variables
 
@@ -64,6 +66,10 @@ Tests use fake Groq and Tavily services, so they need no keys and cost nothing.
     python manage.py check_services
 
 This makes one small request to each Groq model and to Tavily, using your keys and a little quota.
+
+## Web files in production
+
+Run `python manage.py collectstatic` and have the web server serve `staticfiles/` at `/static/`.
 
 ## Docker
 
