@@ -59,8 +59,12 @@ API documentation: http://127.0.0.1:8000/api/docs/
 
 Tests use fake Groq and Tavily services, so they need no keys and cost nothing.
 
-## Deployment
+## Check the real services
 
-Build the image once and run it twice: with its default command for the API, and with
-`python manage.py run_debate_worker` for the worker. Run `migrate` and `createcachetable` first.
-Production settings expect a reverse proxy that handles HTTPS and sets `X-Forwarded-Proto`.
+    python manage.py check_services
+
+This makes one small request to each Groq model and to Tavily, using your keys and a little quota.
+
+## Docker
+
+Docker runs only PostgreSQL. The API and the worker run in Python on your own computer.
