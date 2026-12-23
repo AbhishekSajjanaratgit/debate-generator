@@ -11,7 +11,6 @@ JavaScript and CSS.
 - [External services and API keys](#external-services-and-api-keys)
 - [How fact-checking works](#how-fact-checking-works)
 - [System design](#system-design)
-- [Workflows](#workflows)
 - [Project structure](#project-structure)
 - [Setup](#setup-windows-powershell)
 - [Run](#run)
@@ -83,403 +82,86 @@ guide, not as proof.
 
 ## System design
 
-GitHub draws these diagrams automatically. In VS Code, install a Mermaid preview extension.
-
-### System context diagram
-
-Who uses the system, and what it depends on.
+One diagram covers the whole system: its parts, what each one does, and how a debate moves through
+them. GitHub draws it automatically. In VS Code, install a Mermaid preview extension.
 
 ```mermaid
-flowchart TB
-    user(["<b>User</b><br/>Creates and reads debates"])
-    dev(["<b>Developer</b><br/>Reads and tests the API"])
-    app["<b>debate_generator007</b><br/>Writes debates and checks their claims"]
-    groq["<b>Groq API</b><br/>Runs the language models"]
-    tavily["<b>Tavily Search API</b><br/>Searches the web"]
-
-    user -->|Uses in a browser| app
-    dev -->|Uses Swagger UI| app
-    app -->|Asks for text and judgements| groq
-    app -->|Searches for sources| tavily
-
-    classDef person fill:#0f3a57,color:#ffffff,stroke:#0f3a57
-    classDef system fill:#1769b5,color:#ffffff,stroke:#1769b5
-    classDef external fill:#e3e8ec,color:#1b2b36,stroke:#8696a3
-    class user,dev person
-    class app system
-    class groq,tavily external
-```
-
-### C4 container diagram
-
-The parts that run separately, and how they talk to each other.
-
-```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 340}}}%%
 flowchart TB
     user(["<b>User</b>"])
+    page["<b>Web page</b> (JavaScript, CSS)<br/>Sign in, choose a topic and winner,<br/>follow progress, read the result"]
+    api["<b>API server</b> (Django REST Framework)<br/>accounts: sign-in with JWT<br/>topics: suggested and custom topics<br/>debates: queue, list, read, delete<br/>fact_checker: claims and sources"]
+    db[("<b>PostgreSQL</b> (in Docker)<br/>Users, topics, debates, statements,<br/>claims, sources and the debate queue")]
 
-    subgraph system["debate_generator007"]
-        page["<b>Web page</b><br/>JavaScript and CSS, in the browser<br/>Shows debates and their progress"]
-        api["<b>API server</b><br/>Django REST Framework<br/>Signs users in, saves requests, returns results"]
-        worker["<b>Debate worker</b><br/>Django management command<br/>Writes, checks and judges debates"]
-        db[("<b>Database</b><br/>PostgreSQL 17 in Docker<br/>Stores data and the debate queue")]
+    subgraph worker["Debate worker (background process)"]
+        write["<b>1. Write the debate</b><br/>Both sides: opening, arguments,<br/>rebuttals, closing<br/><i>Groq</i>"]
+        extract["<b>2. Find the claims</b><br/>Separate facts from opinions<br/><i>Groq</i>"]
+        search["<b>3. Find sources</b><br/>Search the web for each fact<br/><i>Tavily</i>"]
+        label["<b>4. Label each claim</b><br/>AI compares the excerpts,<br/>Python rules choose the label<br/><i>Groq and Python</i>"]
+        choice{"Who did the<br/>user choose?"}
+        judge["<b>5a. Judge</b><br/>AI picks the winner from the<br/>arguments and the labels<br/><i>Groq</i>"]
+        fix["<b>5b. Correct the chosen side</b><br/>Rewrite false claims, check again,<br/>delete any that are still false<br/><i>Groq and Tavily</i>"]
+        case{"Is a truthful<br/>case left?"}
+        done(["<b>COMPLETED</b><br/>Winner and reason"])
+        failed(["<b>FAILED</b><br/>No winner"])
     end
 
-    groq["<b>Groq API</b>"]
-    tavily["<b>Tavily Search API</b>"]
+    subgraph services["Outside services"]
+        direction TB
+        groq["<b>Groq API</b> (LLM)<br/>gpt-oss-120b: suggest, write,<br/>compare, correct, judge<br/>gpt-oss-20b: find claims"]
+        tavily["<b>Tavily API</b> (web search)<br/>Finds pages and excerpts"]
+        groq ~~~ tavily
+    end
 
-    user -->|Uses| page
-    page -->|JSON over HTTP, with a JWT| api
-    api -->|Reads and writes| db
-    worker -->|Takes queued debates, saves results| db
-    api -->|Topic suggestions only| groq
-    worker -->|Prompts, HTTPS| groq
-    worker -->|Searches, HTTPS| tavily
+    user <--> page
+    page <-->|"JSON with a JWT,<br/>checks progress every 3 seconds"| api
+    api <-->|"saves requests,<br/>reads results"| db
+    api -.->|topic suggestions| services
+    db -->|next queued debate| write
+    write --> extract --> search --> label --> choice
+    choice -->|AI_DECIDES| judge --> done
+    choice -->|FOR or AGAINST| fix --> case
+    case -->|Yes| done
+    case -->|No| failed
+    worker <-.->|prompts and searches| services
+    worker ==>|"saves progress<br/>and results"| db
 
     classDef person fill:#0f3a57,color:#ffffff,stroke:#0f3a57
-    classDef container fill:#1769b5,color:#ffffff,stroke:#1769b5
-    classDef external fill:#e3e8ec,color:#1b2b36,stroke:#8696a3
-    class user person
-    class page,api,worker,db container
-    style system fill:none,stroke:#1769b5
-    class groq,tavily external
-```
-
-The API server never waits for a debate to be written. It saves the request, and the worker picks it
-up from the database.
-
-### Component diagram
-
-The Django apps inside the API server and the worker.
-
-```mermaid
-flowchart TB
-    page["Web page"]
-
-    subgraph server["API server"]
-        accounts["<b>accounts</b><br/>Register, login, logout, profile"]
-        topics["<b>topics</b><br/>Categories, suggestions, custom topics"]
-        debateviews["<b>debates</b> views and services<br/>Queue, list, read, delete"]
-        factviews["<b>fact_checker</b> views<br/>Claims and sources"]
-    end
-
-    subgraph work["Debate worker"]
-        runner["<b>debates/worker.py</b><br/>Takes a debate, retries failures"]
-        pipeline["<b>debates/pipeline.py</b><br/>Runs the stages in order"]
-        checker["<b>fact_checker/services</b><br/>Extract, search, compare, classify"]
-    end
-
-    subgraph shared["Shared code"]
-        ai["<b>ai_services</b><br/>Prompts, Groq client, reply checks"]
-    end
-
-    db[("PostgreSQL")]
-    groq["Groq API"]
-    tavily["Tavily Search API"]
-
-    page --> accounts & topics & debateviews & factviews
-    accounts & topics & debateviews & factviews --> db
-    runner --> pipeline
-    runner --> db
-    pipeline --> checker
-    pipeline --> ai
-    pipeline --> db
-    checker --> ai
-    checker --> tavily
-    topics --> ai
-    ai --> groq
-
-    classDef component fill:#d3e8fb,color:#0f3a57,stroke:#1769b5
-    classDef external fill:#e3e8ec,color:#1b2b36,stroke:#8696a3
-    class accounts,topics,debateviews,factviews,runner,pipeline,checker,ai component
-    class page,db,groq,tavily external
-    style server fill:none,stroke:#8696a3
-    style work fill:none,stroke:#8696a3
-    style shared fill:none,stroke:#8696a3
-```
-
-Only `ai_services/clients/groq_client.py` talks to Groq, and only
-`fact_checker/services/source_retriever.py` talks to Tavily.
-
-### ER diagram
-
-```mermaid
-erDiagram
-    USER ||--o{ TOPIC : saves
-    USER ||--o{ DEBATE : creates
-    TOPIC ||--o{ DEBATE : "is debated in"
-    DEBATE ||--o{ DEBATE_STATEMENT : contains
-    DEBATE_STATEMENT ||--o{ FACT_CHECK : "has claims"
-    FACT_CHECK ||--o{ SOURCE : "is compared with"
-
-    USER {
-        bigint id PK
-        varchar email UK "lowercase"
-        varchar password "hashed"
-        varchar name
-        boolean is_active
-        timestamp last_login
-        timestamp date_joined
-    }
-    TOPIC {
-        bigint id PK
-        bigint created_by_id FK
-        varchar title "unique per user"
-        varchar category
-        varchar origin "SUGGESTED or CUSTOM"
-        timestamp created_at
-    }
-    DEBATE {
-        bigint id PK
-        bigint user_id FK
-        bigint topic_id FK
-        varchar preferred_winner "FOR, AGAINST or AI_DECIDES"
-        varchar actual_winner "FOR, AGAINST or null"
-        text winner_reason
-        smallint rounds "1 to 3"
-        varchar status
-        varchar fact_check_status
-        varchar error_code
-        varchar model_name
-        smallint attempts
-        timestamp next_attempt_at
-        timestamp created_at
-        timestamp completed_at
-    }
-    DEBATE_STATEMENT {
-        bigint id PK
-        bigint debate_id FK
-        varchar side "FOR or AGAINST"
-        varchar kind "OPENING, ARGUMENT, REBUTTAL or CLOSING"
-        smallint round
-        smallint sequence "unique per debate"
-        text content
-        text supporting_evidence
-        boolean revised
-    }
-    FACT_CHECK {
-        bigint id PK
-        bigint statement_id FK
-        text claim_text
-        text quote
-        varchar classification
-        text explanation
-        timestamp created_at
-    }
-    SOURCE {
-        bigint id PK
-        bigint fact_check_id FK
-        varchar title
-        varchar url "unique per claim"
-        varchar publisher
-        date published_at
-        text snippet
-        varchar stance
-        smallint quality_tier
-    }
-```
-
-A user can have only one unfinished debate at a time. The login token tables, which belong to Simple
-JWT, are left out.
-
-### Sequence diagram
-
-What happens when a user generates a debate.
-
-```mermaid
-sequenceDiagram
-    actor User
-    participant Page as Web page
-    participant API as API server
-    participant DB as PostgreSQL
-    participant Worker
-    participant Groq
-    participant Tavily
-
-    User->>Page: Enter a topic, choose the winner
-    Page->>API: POST /topics/
-    API->>DB: Save the topic
-    API-->>Page: Topic id
-    Page->>API: POST /debates/
-    API->>DB: Save the debate as QUEUED
-    API-->>Page: 202 Accepted
-
-    par The page checks progress
-        loop Every 3 seconds until finished
-            Page->>API: GET /debates/{id}/
-            API-->>Page: Status and statements so far
-        end
-    and The worker does the job
-        Worker->>DB: Take the queued debate
-        Worker->>Groq: Write the debate
-        Groq-->>Worker: Statements for both sides
-        Worker->>DB: Save the statements
-        loop For each side
-            Worker->>Groq: List the claims
-            Worker->>Tavily: Search for each factual claim
-            Tavily-->>Worker: Pages and excerpts
-            Worker->>Groq: Compare claims with excerpts
-        end
-        Worker->>DB: Save claims, labels and sources
-        alt The user chose FOR or AGAINST
-            opt That side has contradicted claims
-                Worker->>Groq: Rewrite the affected statements
-                Worker->>Tavily: Search for sources again
-                Worker->>Groq: Check the new text
-            end
-        else The user chose AI_DECIDES
-            Worker->>Groq: Judge the debate
-        end
-        Worker->>DB: Save the result as COMPLETED
-    end
-    Page-->>User: Winner, transcript and sources
-```
-
-### Data flow diagram
-
-Rounded boxes are processes, cylinders are stored data and square boxes are outside the system.
-The user, Groq and Tavily appear more than once to avoid crossing lines.
-
-```mermaid
-flowchart TB
-    user["User"]
-    p1("1. Sign in")
-    d1[("Users and tokens")]
-    p2("2. Choose a topic")
-    groq1["Groq"]
-    d2[("Topics")]
-    p3("3. Write the debate")
-    groq2["Groq"]
-    d3[("Debates and statements")]
-    p4("4. Check the claims")
-    web["Groq and Tavily"]
-    d4[("Claims and sources")]
-    p5("5. Correct or judge")
-    groq3["Groq and Tavily"]
-    p6("6. Show the result")
-    reader["User"]
-
-    user -->|email, password| p1
-    p1 <-->|account, tokens| d1
-    user -->|topic or category| p2
-    p2 <-->|suggestions| groq1
-    p2 -->|chosen topic| d2
-    user -->|winner, rounds| p3
-    d2 -->|topic| p3
-    p3 <-->|prompt, debate| groq2
-    p3 -->|statements| d3
-    d3 -->|statements| p4
-    p4 <-->|claims, excerpts, stances| web
-    p4 -->|labels, links| d4
-    d3 -->|statements| p5
-    d4 -->|labels| p5
-    p5 <-->|corrections, new checks, verdict| groq3
-    p5 -->|final debate, winner| p6
-    p6 -->|winner, transcript, sources| reader
-
-    classDef process fill:#d3e8fb,color:#0f3a57,stroke:#1769b5
+    classDef part fill:#1769b5,color:#ffffff,stroke:#1769b5
+    classDef step fill:#d3e8fb,color:#0f3a57,stroke:#1769b5
     classDef store fill:#ffe3c7,color:#4a2500,stroke:#a34700
     classDef external fill:#e3e8ec,color:#1b2b36,stroke:#8696a3
-    class p1,p2,p3,p4,p5,p6 process
-    class d1,d2,d3,d4 store
-    class user,reader,groq1,groq2,groq3,web external
-```
-
-Corrected statements, their new labels and the winner are saved back to the same stores before they
-are shown. Those return arrows are left out to keep the diagram readable.
-
-## Workflows
-
-### Choosing the winner
-
-FOR and AGAINST are the two debaters. AI_DECIDES is not a third debater. It means the AI judges.
-
-```mermaid
-flowchart TD
-    start(["User generates a debate"]) --> write["Write both sides"]
-    write --> debatable{"Can the topic<br/>be debated?"}
-    debatable -->|No| rejected(["FAILED: topic_rejected"])
-    debatable -->|Yes| check["Fact-check both sides"]
-    check --> who{"Who did the<br/>user choose?"}
-    who -->|AI_DECIDES| judge["AI judges the arguments<br/>and the fact-check"]
-    judge --> aiwin(["COMPLETED: the AI's winner"])
-    who -->|FOR or AGAINST| false{"Does that side have<br/>contradicted claims?"}
-    false -->|No| win(["COMPLETED: the chosen side wins"])
-    false -->|Yes| fix["Rewrite them from the sources,<br/>then check again"]
-    fix --> remove["Delete any sentence<br/>that is still false"]
-    remove --> left{"Is there still an opening,<br/>an argument and a closing?"}
-    left -->|Yes| win
-    left -->|No| none(["FAILED: winner_not_supportable"])
-
     classDef good fill:#d5f0e6,color:#0b4636,stroke:#0b6b50
     classDef bad fill:#fbdde1,color:#6b1422,stroke:#a81f35
-    class win,aiwin good
-    class rejected,none bad
+    class user person
+    class page,api part
+    class write,extract,search,label,choice,judge,fix,case step
+    class db store
+    class groq,tavily external
+    class done good
+    class failed bad
+    style worker fill:none,stroke:#1769b5
+    style services fill:none,stroke:#8696a3
 ```
 
-If the source search is unavailable, the debate still finishes and is marked as not fact-checked.
+Solid arrows show the path of a debate, and dotted arrows show calls to outside services.
+Each step names the service it uses.
 
-### Fact-checking one side
-
-```mermaid
-flowchart TD
-    text["Statements from one side"] --> extract["Groq lists the claims"]
-    extract --> kind{"Fact or<br/>opinion?"}
-    kind -->|Opinion| opinion(["OPINION"])
-    kind -->|Fact| search["Tavily searches the web"]
-    search --> filter["Keep safe HTTPS links,<br/>best 3 by quality tier"]
-    filter --> found{"Any sources?"}
-    found -->|No| unverified(["UNVERIFIED"])
-    found -->|Yes| compare["Groq compares the claim<br/>with each excerpt"]
-    compare --> rules["Python rules count only<br/>tier 1 and tier 2 sites"]
-    rules --> label(["VERIFIED, CONTRADICTED,<br/>DISPUTED or UNVERIFIED"])
-```
-
-### Debate status
-
-```mermaid
-stateDiagram-v2
-    [*] --> QUEUED
-    QUEUED --> GENERATING: worker takes it
-    GENERATING --> FACT_CHECKING: debate saved
-    FACT_CHECKING --> COMPLETED: nothing to correct
-    FACT_CHECKING --> REVISING: chosen side has false claims
-    FACT_CHECKING --> EVALUATING: AI_DECIDES
-    REVISING --> COMPLETED
-    EVALUATING --> COMPLETED
-    GENERATING --> FAILED
-    FACT_CHECKING --> FAILED
-    REVISING --> FAILED
-    EVALUATING --> FAILED
-    COMPLETED --> [*]
-    FAILED --> [*]
-```
-
-A failed step is tried up to 3 times. Short rate limits are waited out, and longer ones put the
-debate back in the queue. If the worker stops, the debate continues from its last saved stage once
-its 15-minute hold ends.
-
-### Signing in
-
-```mermaid
-sequenceDiagram
-    participant Page as Web page
-    participant API as API server
-
-    Page->>API: POST /auth/login/ with email and password
-    API-->>Page: Access token (15 minutes) and refresh token (7 days)
-    Page->>API: Request with the access token
-    API-->>Page: Data
-    Note over Page,API: The access token expires
-    Page->>API: Request with the old token
-    API-->>Page: 401
-    Page->>API: POST /auth/refresh/ with the refresh token
-    API-->>Page: New access and refresh tokens
-    Page->>API: The same request again
-    API-->>Page: Data
-```
-
-Each refresh token works once. Signing out cancels the current one.
+- **The API server never waits for a debate.** It saves the request as QUEUED, and the worker picks
+  it up from the database.
+- **FOR and AGAINST are the two debaters.** AI_DECIDES is not a third debater. It means the AI
+  judges, and neither side is corrected.
+- **A topic that can't be debated** ends as FAILED after step 1.
+- **If the source search is unavailable,** the debate still finishes and is marked as not
+  fact-checked.
+- **A failed step is tried up to 3 times.** Short rate limits are waited out, and longer ones put
+  the debate back in the queue.
+- **If the worker stops,** the debate continues from its last saved stage once its 15-minute hold
+  ends.
+- **Sign-in uses two tokens.** The access token lasts 15 minutes. The refresh token lasts 7 days and
+  works once. Signing out cancels it.
+- **Each outside service has one file.** Only `ai_services/clients/groq_client.py` talks to Groq,
+  and only `fact_checker/services/source_retriever.py` talks to Tavily.
 
 ## Project structure
 
