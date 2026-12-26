@@ -39,7 +39,7 @@ class RegisterView(APIView):
             with transaction.atomic():
                 user = User.objects.create_user(**serializer.validated_data)
         except IntegrityError as exc:
-            message = "An account with this email already exixts."
+            message = "An account with this email already exists."
             raise ValidationError({"email": [message]}) from exc
 
         return Response(UserSerializer(user).data, status=status.HTTP_201_CREATED)
