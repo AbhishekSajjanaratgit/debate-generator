@@ -1,6 +1,8 @@
 import pytest
 from rest_framework.test import APIClient
 
+from accounts.serializers import RegisterSerializer
+
 pytestmark = pytest.mark.django_db
 AUTH = "/api/v1/auth/"
 PASSWORD = "correct-horse-9"
@@ -80,3 +82,12 @@ def test_login_attempts_are_limited(client, user):
     codes = [client.post(AUTH + "login/", data).status_code for _ in range(21)]
 
     assert codes[-1] == 429
+
+
+def test_two_people_register_the_same_email_at_once(client, user, monkeypatch):
+    # Skip the serializer's check, as if the other account was saved just after it ran.
+    monkeypatch.setattr(RegisterSerializer, "validate_email", lambda self, value: value.lower())
+    response = client.post(AUTH + "register/", {"email": user.email, "password": PASSWORD})
+
+    assert response.status_code == 400
+    assert "email" in response.json()["error"]["details"]

@@ -1,0 +1,466 @@
+{
+  "info": {
+    "name": "debate_generator007 - 2 Full debate (uses credits)",
+    "description": "Generates a real debate. It calls Groq and Tavily, so it USES YOUR CREDITS.\n\nStart the server and the worker first, then run it with the Collection Runner. The debate request is repeated every 10 seconds, for up to 10 minutes.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Create an account",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// New emails on every run, so the collection can be run again and again.",
+              "const run = Date.now();",
+              "pm.collectionVariables.set(\"email\", `postman-${run}-a@example.com`);",
+              "pm.collectionVariables.set(\"other_email\", `postman-${run}-b@example.com`);",
+              "pm.collectionVariables.set(\"race_email\", `postman-${run}-race@example.com`);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+              "pm.test(\"The password is never sent back\", () => {",
+              "    pm.expect(pm.response.json()).to.have.all.keys(\"id\", \"email\", \"name\", \"date_joined\");",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/auth/register/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "auth",
+            "register",
+            ""
+          ]
+        },
+        "description": "Creates a test user with a new email.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n    \"email\": \"{{email}}\",\n    \"name\": \"Asha\",\n    \"password\": \"{{password}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Log in",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+              "const tokens = pm.response.json();",
+              "pm.collectionVariables.set(\"access_token\", tokens.access);",
+              "pm.collectionVariables.set(\"refresh_token\", tokens.refresh);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/auth/login/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "auth",
+            "login",
+            ""
+          ]
+        },
+        "description": "Saves the access token.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n    \"email\": \"{{email}}\",\n    \"password\": \"{{password}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Suggest topics with AI",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+              "pm.test(\"There is at least one topic\", () => pm.expect(pm.response.json()).to.not.be.empty);",
+              "pm.collectionVariables.set(\"topic_id\", pm.response.json()[0].id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/topics/suggestions/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "topics",
+            "suggestions",
+            ""
+          ]
+        },
+        "description": "Calls Groq once.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n    \"category\": \"EDUCATION\",\n    \"count\": 3\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Generate a debate",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 202\", () => pm.response.to.have.status(202));",
+              "pm.collectionVariables.set(\"debate_id\", pm.response.json().id);",
+              "pm.collectionVariables.set(\"polls\", 0);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/debates/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "debates",
+            ""
+          ]
+        },
+        "description": "The worker does this in the background, using Groq and Tavily.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n    \"topic_id\": {{topic_id}},\n    \"preferred_winner\": \"AI_DECIDES\",\n    \"rounds\": 1\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Wait for the debate to finish",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const debate = pm.response.json();",
+              "const polls = Number(pm.collectionVariables.get(\"polls\") || 0) + 1;",
+              "const running = ![\"COMPLETED\", \"FAILED\"].includes(debate.status);",
+              "console.log(`Check ${polls}: ${debate.status}`);",
+              "",
+              "if (running && polls < 60) {",
+              "    // Wait 10 seconds, then send this request again. This works in the Collection Runner.",
+              "    pm.collectionVariables.set(\"polls\", polls);",
+              "    pm.execution.setNextRequest(\"Wait for the debate to finish\");",
+              "    setTimeout(() => {}, 10000);",
+              "} else {",
+              "    pm.collectionVariables.set(\"polls\", 0);",
+              "    pm.test(\"The debate completed\", () => {",
+              "        pm.expect(debate.status, debate.error_message || \"Is the worker running?\").to.eql(\"COMPLETED\");",
+              "    });",
+              "    pm.test(\"There is a winner and a reason\", () => {",
+              "        pm.expect(debate.actual_winner).to.be.oneOf([\"FOR\", \"AGAINST\"]);",
+              "        pm.expect(debate.winner_reason).to.not.be.empty;",
+              "    });",
+              "    if (debate.status !== \"COMPLETED\") {",
+              "        pm.execution.setNextRequest(null); // Nothing to fact-check, so stop here.",
+              "    }",
+              "    pm.test(\"Both sides spoke\", () => pm.expect(debate.participants).to.have.lengthOf(2));",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/debates/{{debate_id}}/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "debates",
+            "{{debate_id}}",
+            ""
+          ]
+        },
+        "description": "Repeats itself in the Collection Runner. If you send it by hand, press Send again until the status is COMPLETED or FAILED."
+      },
+      "response": []
+    },
+    {
+      "name": "Get the fact-check summary",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Fact-checking completed\", () => {",
+              "    pm.expect(pm.response.json().fact_check_status).to.eql(\"COMPLETED\");",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/debates/{{debate_id}}/fact-check/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "debates",
+            "{{debate_id}}",
+            "fact-check",
+            ""
+          ]
+        },
+        "description": ""
+      },
+      "response": []
+    },
+    {
+      "name": "List the claims",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+              "const claims = pm.response.json();",
+              "const claim = claims.find((item) => item.source_count > 0);",
+              "pm.collectionVariables.set(\"claim_id\", claim ? claim.id : \"\");",
+              "if (!claim) {",
+              "    // A debate can have no claims with sources, so there is nothing to ask for next.",
+              "    console.log(\"No claim has sources, so the last request is skipped.\");",
+              "    pm.execution.setNextRequest(null);",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/debates/{{debate_id}}/claims/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "debates",
+            "{{debate_id}}",
+            "claims",
+            ""
+          ]
+        },
+        "description": "Saves one claim that has sources, if there is one."
+      },
+      "response": []
+    },
+    {
+      "name": "List the sources of a claim",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Every source has a link\", () => {",
+              "    const sources = pm.response.json();",
+              "    pm.expect(sources).to.not.be.empty;",
+              "    sources.forEach((source) => pm.expect(source.url).to.match(/^https?:/));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/claims/{{claim_id}}/sources/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "claims",
+            "{{claim_id}}",
+            "sources",
+            ""
+          ]
+        },
+        "description": ""
+      },
+      "response": []
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000",
+      "type": "string"
+    },
+    {
+      "key": "password",
+      "value": "correct-horse-9",
+      "type": "string"
+    },
+    {
+      "key": "email",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "other_email",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "race_email",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "refresh_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "topic_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "debate_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "claim_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "polls",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}
